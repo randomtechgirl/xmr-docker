@@ -1,0 +1,56 @@
+services:
+  monerod:
+    image: ghcr.io/sethforprivacy/simple-monerod:latest
+    container_name: monerod
+    restart: unless-stopped
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./data/monero:/home/monero
+    ports:
+      - "18080:18080"
+    command: >-
+      --rpc-restricted-bind-ip=0.0.0.0 --rpc-restricted-bind-port=18089
+      --zmq-pub=tcp://0.0.0.0:18084
+      --no-igd --enable-dns-blocklist
+      --prune-blockchain --sync-pruned-blocks
+      --db-sync-mode=fastest:async:250000000bytes
+      --prep-blocks-threads=4
+      --out-peers=64 --in-peers=32
+      --limit-rate-down=1048576
+
+  p2pool:
+    image: ghcr.io/sethforprivacy/p2pool:latest
+    container_name: p2pool
+    restart: unless-stopped
+    depends_on:
+      - monerod
+    networks: [default, mining]
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tty: true
+    stdin_open: true
+    volumes:
+      - ./data/p2pool:/home/p2pool
+    ports:
+      - "37890:37890"
+      - "3333:3333"
+    command: >-
+      --wallet "${WALLET:?WALLET in .env setzen}"
+      --host monerod --rpc-port 18089 --zmq-port 18084
+      --stratum 0.0.0.0:3333 --p2p 0.0.0.0:37890
+      --nano
+  xmrig:
+    build: ./xmrig
+    container_name: xmrig
+    restart: unless-stopped
+    depends_on: [p2pool]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["-o", "<server_ip>:3333", "-u", "x+50000"]
+networks:
+  mining:
+    internal: true
